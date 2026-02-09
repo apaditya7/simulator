@@ -138,6 +138,8 @@ def add_execution_columns(df: pd.DataFrame) -> pd.DataFrame:
         # Treat NaNs or negatives as zero liquidity
         sizes = np.where(np.isfinite(sizes) & (sizes > 0), sizes, 0.0)
         prices = np.where(np.isfinite(prices), prices, np.nan)
+        # Zero out sizes where prices are invalid (can't trade at NaN price)
+        sizes = np.where(np.isfinite(prices), sizes, 0.0)
 
         cum_sizes = np.cumsum(sizes, axis=1)
         # First level that completes the order
