@@ -1,0 +1,52 @@
+# --- OS / Editors ---
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.Python
+env/
+venv/
+.venv/
+pip-wheel-metadata/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.ipynb_checkpoints/
+build/
+dist/
+*.egg-info/
+.coverage
+coverage.xml
+htmlcov/
+
+# --- Node / Frontend ---
+simulator/frontend/node_modules/
+simulator/frontend/dist/
+simulator/frontend/.vite/
+*.log
+
+# --- Local config / secrets ---
+.env
+.env.*
+
+# --- Generated outputs / large artifacts ---
+transformed.xlsx
+*.xlsx
+*.xlsm
+*.xlsb
+*.parquet
+*.feather
+*.arrow
+
+# Keep assignment PDF and sample CSV tracked (do NOT ignore)
+# Take home assignment.pdf
+# data.csv

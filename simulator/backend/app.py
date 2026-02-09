@@ -1,0 +1,130 @@
+from __future__ import annotations
+
+import asyncio
+from contextlib import asynccontextmanager
+from typing import List, Set
+
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+
+try:
+    # When imported as a package: simulator.backend.app
+    from .engine import Engine
+except Exception:  # pragma: no cover - fallback for running as a script
+    # When running from backend folder: python app.py or uvicorn app:app
+    from engine import Engine
+
+
+class WSManager:
+    def __init__(self) -> None:
+        self.connections: Set[WebSocket] = set()
+        self._lock = asyncio.Lock()
+
+    async def connect(self, ws: WebSocket) -> None:
+        await ws.accept()
+        async with self._lock:
+            self.connections.add(ws)
+
+    async def disconnect(self, ws: WebSocket) -> None:
+        async with self._lock:
+            self.connections.discard(ws)
+
+    async def broadcast(self, payload: dict) -> None:
+        async with self._lock:
+            conns = list(self.connections)
+        if not conns:
+            return
+        dead: List[WebSocket] = []
+        for ws in conns:
+            try:
+                await ws.send_json(payload)
+            except Exception:
+                dead.append(ws)
+        if dead:
+            async with self._lock:
+                for ws in dead:
+                    self.connections.discard(ws)
+
+
+manager = WSManager()
+engine: Engine | None = None
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    global engine
+    engine = Engine.from_csv()
+    # Quick diagnostics (one-liners)
+    bid = engine.snapshot_book["bid"][0]["price"]
+    ask = engine.snapshot_book["ask"][0]["price"]
+    crossed = 1.0 if ask <= bid else 0.0
+    # Insufficient depth for 50 lots at first snapshot (rough gauge)
+    depth_buy = sum(l["size"] for l in engine.snapshot_book["ask"]) < 50
+    depth_sell = sum(l["size"] for l in engine.snapshot_book["bid"]) < 50
+    print({
+        "startup_crossed_locked": crossed,
+        "insufficient_depth_buy": depth_buy,
+        "insufficient_depth_sell": depth_sell,
+    })
+    yield
+
+
+app = FastAPI(lifespan=lifespan)
+
+# Allow local frontend dev without CORS pain
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"]
+)
+
+
+if __name__ == "__main__":
+    import uvicorn
+    # Allow single-file execution: python app.py
+    uvicorn.run("app:app", host="127.0.0.1", port=8000, reload=True)
+
+
+@app.post("/reset")
+async def reset(idx: int = 0):
+    assert engine is not None
+    engine.reset(idx)
+    await manager.broadcast(engine.current_state())
+    return JSONResponse({"ok": True, "idx": engine.idx})
+
+
+@app.post("/next_tick")
+async def next_tick():
+    assert engine is not None
+    engine.next_tick()
+    await manager.broadcast(engine.current_state())
+    return JSONResponse({"ok": True, "idx": engine.idx})
+
+
+@app.post("/market_order")
+async def market_order(payload: dict):
+    assert engine is not None
+    side = str(payload.get("side", "")).lower()
+    lots = int(payload.get("lots", 0))
+    res = engine.execute_market_order(side, lots)
+    await manager.broadcast(engine.current_state())
+    return JSONResponse({"ok": True, "result": res.__dict__})
+
+
+@app.websocket("/ws")
+async def ws_endpoint(websocket: WebSocket):
+    assert engine is not None
+    await manager.connect(websocket)
+    try:
+        # Send initial state
+        await websocket.send_json(engine.current_state())
+        while True:
+            # We don't expect client messages; keep the socket alive
+            await websocket.receive_text()
+    except WebSocketDisconnect:
+        await manager.disconnect(websocket)
+    except Exception:
+        await manager.disconnect(websocket)
