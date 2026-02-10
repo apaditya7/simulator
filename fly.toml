@@ -1,5 +1,5 @@
 # Fly.io configuration for SGX Order Book Simulator
-app = "sgx-orderbook-simulator"
+app = "sgx-assignment"
 primary_region = "sin"  # Singapore - closest to SGX!
 
 [build]
