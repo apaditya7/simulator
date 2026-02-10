@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import time
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
@@ -98,6 +99,7 @@ class Engine:
     snapshot_book: Dict[str, List[Dict[str, float]]] = field(default_factory=dict)
     sim_book: Dict[str, List[Dict[str, float]]] = field(default_factory=dict)
     last_order: Optional[OrderResult] = None
+    last_exec_latency_us: float = 0.0  # Microseconds
 
     @classmethod
     def from_csv(cls, path: Optional[str] = None) -> "Engine":
@@ -152,7 +154,9 @@ class Engine:
         touched = 0
 
         # Check total depth first; reject if insufficient depth (no partial fill)
-        total_depth = sum(lvl["size"] for lvl in book_side)
+        # Only count levels with valid prices and positive sizes
+        valid_levels = [lvl for lvl in book_side if np.isfinite(lvl["price"]) and lvl["size"] > 0]
+        total_depth = sum(lvl["size"] for lvl in valid_levels)
         if total_depth < remaining:
             return OrderResult(side=side, lots=lots, filled=0, avg_price=None, best_price_before=best_ref, exec_cost=None, levels_touched=None)
 
@@ -161,7 +165,8 @@ class Engine:
                 break
             size = lvl["size"]
             price = lvl["price"]
-            if size <= 0:
+            # Skip levels with invalid prices or zero/negative size
+            if size <= 0 or not np.isfinite(price):
                 continue
             take = min(remaining, size)
             notional += take * price
@@ -187,6 +192,9 @@ class Engine:
         )
 
     def execute_market_order(self, side: str, lots: int) -> OrderResult:
+        # Measure execution latency
+        start_time = time.perf_counter()
+
         # Prices should never change
         before_prices = ([lvl["price"] for lvl in self.sim_book["bid"]], [lvl["price"] for lvl in self.sim_book["ask"]])
         res = self._execute_market_order(side, lots)
@@ -196,6 +204,9 @@ class Engine:
         # Sizes must be non-negative
         if any(lvl["size"] < 0 for side_ in ("bid", "ask") for lvl in self.sim_book[side_]):
             raise RuntimeError("Negative size after order; invariant violated")
+
+        # Record latency in microseconds
+        self.last_exec_latency_us = (time.perf_counter() - start_time) * 1_000_000
         self.last_order = res
         return res
 
@@ -203,13 +214,19 @@ class Engine:
         return _metrics(self.sim_book)
 
     def current_state(self) -> Dict:
+        start_time = time.perf_counter()
+
         dt = self.rows.iloc[self.idx]["DATETIME"]
         # Send in Z (no tz offset in string) for frontend display
         dt_str = pd.to_datetime(dt).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
-        return {
+
+        state = {
             "datetime": dt_str,
             "idx": int(self.idx),
+            "total_rows": len(self.rows),
+            "progress_pct": round(self.idx / (len(self.rows) - 1) * 100, 2) if len(self.rows) > 1 else 0,
             "book": self.sim_book,
+            "snapshot_book": self.snapshot_book,  # Original book for comparison
             "metrics": self.compute_metrics(),
             "last_order": None
             if self.last_order is None
@@ -221,5 +238,9 @@ class Engine:
                 "best_price_before": self.last_order.best_price_before,
                 "exec_cost": self.last_order.exec_cost,
                 "levels_touched": self.last_order.levels_touched,
+                "exec_latency_us": self.last_exec_latency_us,
             },
+            "server_latency_us": (time.perf_counter() - start_time) * 1_000_000,
         }
+
+        return state
