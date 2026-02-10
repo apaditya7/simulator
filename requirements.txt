@@ -1,0 +1,10 @@
+# Backend API
+fastapi==0.115.0
+uvicorn[standard]==0.30.6
+
+# Data processing
+numpy==2.1.0
+pandas==2.2.3
+
+# Health check
+requests==2.31.0

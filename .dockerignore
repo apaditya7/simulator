@@ -1,0 +1,44 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+env/
+ENV/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Git
+.git/
+.gitignore
+
+# Testing
+test_validation.py
+*.pyc
+
+# Output files
+transformed.xlsx
+figures/
+
+# Frontend (deployed separately)
+simulator/frontend/node_modules/
+simulator/frontend/dist/
+simulator/frontend/.vite/
+
+# Documentation
+*.md
+!simulator/backend/README.md
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Other
+*.log
+.env

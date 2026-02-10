@@ -114,6 +114,18 @@ async def market_order(payload: dict):
     return JSONResponse({"ok": True, "result": res.__dict__})
 
 
+@app.get("/health")
+async def health_check():
+    """Health check endpoint for monitoring and load balancers"""
+    assert engine is not None
+    return JSONResponse({
+        "status": "healthy",
+        "total_snapshots": len(engine.rows),
+        "current_idx": engine.idx,
+        "websocket_connections": len(manager.connections)
+    })
+
+
 @app.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket):
     assert engine is not None

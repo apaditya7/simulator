@@ -1,0 +1,47 @@
+# Fly.io configuration for SGX Order Book Simulator
+app = "sgx-orderbook-simulator"
+primary_region = "sin"  # Singapore - closest to SGX!
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8000"
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = true
+  auto_start_machines = true
+  min_machines_running = 0  # Scale to zero when idle (free tier optimization)
+  processes = ["app"]
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "10s"
+    method = "GET"
+    path = "/health"
+
+[[services]]
+  protocol = "tcp"
+  internal_port = 8000
+
+  [[services.ports]]
+    port = 80
+    handlers = ["http"]
+
+  [[services.ports]]
+    port = 443
+    handlers = ["tls", "http"]
+
+  [services.concurrency]
+    type = "connections"
+    hard_limit = 100
+    soft_limit = 80
+
+# VM configuration (shared-cpu-1x = free tier)
+[vm]
+  cpu_kind = "shared"
+  cpus = 1
+  memory_mb = 256
