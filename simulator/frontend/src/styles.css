@@ -73,16 +73,122 @@ body {
 .panel { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
 .panel h3 { margin: 0 0 8px; font-size: 14px; color: var(--muted); font-weight: 600; }
 
-.ladder { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.table th, .table td { padding: 6px 8px; border-bottom: 1px solid var(--border); }
-.table th { color: var(--muted); font-weight: 500; }
-.row-buy { background: rgba(22, 163, 74, 0.04); }
-.row-sell { background: rgba(220, 38, 38, 0.04); }
-.size-bar { position: relative; }
-.size-bar .bar { position: absolute; top: 0; bottom: 0; left: 0; opacity: 0.25; }
-.bar-bid { background: var(--buy); }
-.bar-ask { background: var(--sell); }
+/* Professional Vertical Order Book Ladder */
+.ladder-vertical {
+  display: flex;
+  flex-direction: column;
+  font-family: 'SF Mono', 'Monaco', 'Consolas', monospace;
+  font-size: 13px;
+  background: var(--panel-2);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.ladder-section {
+  display: flex;
+  flex-direction: column;
+}
+
+.ladder-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 4px 12px;
+  position: relative;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  transition: background 0.15s;
+}
+
+.ladder-row:hover {
+  background: rgba(255,255,255,0.03);
+}
+
+.ladder-row-touched {
+  background: rgba(234, 179, 8, 0.1);
+  animation: flash 0.5s ease-out;
+}
+
+@keyframes flash {
+  0% { background: rgba(234, 179, 8, 0.3); }
+  100% { background: rgba(234, 179, 8, 0.1); }
+}
+
+.ladder-bar {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 0;
+  opacity: 0.2;
+  pointer-events: none;
+}
+
+.ladder-bar-ask {
+  background: var(--sell);
+}
+
+.ladder-bar-bid {
+  background: var(--buy);
+}
+
+.ladder-price {
+  position: relative;
+  z-index: 1;
+  font-weight: 500;
+  letter-spacing: 0.5px;
+}
+
+.ladder-price-ask {
+  color: #ef4444;
+  text-align: left;
+}
+
+.ladder-price-bid {
+  color: #22c55e;
+  text-align: left;
+}
+
+.ladder-size {
+  position: relative;
+  z-index: 1;
+  text-align: right;
+  color: var(--text);
+  opacity: 0.8;
+}
+
+/* Spread Section */
+.ladder-spread {
+  background: linear-gradient(180deg,
+    rgba(220, 38, 38, 0.1) 0%,
+    rgba(0,0,0,0.3) 50%,
+    rgba(22, 163, 74, 0.1) 100%);
+  border-top: 1px solid rgba(220, 38, 38, 0.3);
+  border-bottom: 1px solid rgba(22, 163, 74, 0.3);
+  padding: 12px;
+  text-align: center;
+  position: relative;
+}
+
+.spread-value {
+  font-size: 24px;
+  font-weight: 700;
+  font-family: 'SF Mono', monospace;
+  color: var(--accent);
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+
+.spread-label {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  letter-spacing: 1px;
+  margin-bottom: 2px;
+}
+
+.spread-delta {
+  font-size: 11px;
+  color: var(--muted);
+  opacity: 0.7;
+}
 
 .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .metric { background: var(--panel); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }

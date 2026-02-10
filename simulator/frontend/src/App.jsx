@@ -85,60 +85,53 @@ function MetricsPanel({metrics}){
 function BookLadder({book, lastOrder}){
   const bid = book?.bid || []
   const ask = book?.ask || []
-  const maxBid = Math.max(1, ...bid.map(r=>r.size||0))
-  const maxAsk = Math.max(1, ...ask.map(r=>r.size||0))
+  const maxDepth = Math.max(1, ...bid.map(r=>r.size||0), ...ask.map(r=>r.size||0))
   const touched = lastOrder?.levels_touched || 0
   const touchedSide = lastOrder?.side
 
+  // Calculate mid price
+  const bestBid = bid[0]?.price || 0
+  const bestAsk = ask[0]?.price || 0
+  const midPrice = (bestBid + bestAsk) / 2
+
   return (
-    <div className="ladder">
-      <div className="panel">
-        <h3>Bids</h3>
-        <table className="table">
-          <thead>
-            <tr><th align="left">Lvl</th><th align="right">Price</th><th align="right">Size</th></tr>
-          </thead>
-          <tbody>
-            {bid.map((r, idx)=> {
-              const hl = touchedSide==='sell' && idx < touched
-              const w = (r.size||0) / maxBid * 100
-              return (
-                <tr key={'b'+r.level} className={hl? 'row-buy':''}>
-                  <td>{r.level}</td>
-                  <td align="right">{fmt(r.price,2)}</td>
-                  <td align="right" className="size-bar" style={{position:'relative'}}>
-                    <span className="bar bar-bid" style={{width: w+'%'}} />
-                    <span style={{position:'relative'}}>{fmt(r.size,0)}</span>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+    <div className="ladder-vertical">
+      {/* Asks - top to bottom (reversed, highest first) */}
+      <div className="ladder-section ladder-asks">
+        {[...ask].reverse().map((r, idx)=> {
+          const originalIdx = ask.length - 1 - idx
+          const hl = touchedSide==='buy' && originalIdx < touched
+          const w = (r.size||0) / maxDepth * 100
+          return (
+            <div key={'a'+r.level} className={`ladder-row ${hl? 'ladder-row-touched':''}`}>
+              <span className="ladder-bar ladder-bar-ask" style={{width: w+'%'}} />
+              <span className="ladder-price ladder-price-ask">{fmt(r.price,2)}</span>
+              <span className="ladder-size">{fmt(r.size,0)}</span>
+            </div>
+          )
+        })}
       </div>
-      <div className="panel">
-        <h3>Asks</h3>
-        <table className="table">
-          <thead>
-            <tr><th align="left">Lvl</th><th align="right">Price</th><th align="right">Size</th></tr>
-          </thead>
-          <tbody>
-            {ask.map((r, idx)=> {
-              const hl = touchedSide==='buy' && idx < touched
-              const w = (r.size||0) / maxAsk * 100
-              return (
-                <tr key={'a'+r.level} className={hl? 'row-sell':''}>
-                  <td>{r.level}</td>
-                  <td align="right">{fmt(r.price,2)}</td>
-                  <td align="right" className="size-bar">
-                    <span className="bar bar-ask" style={{width: w+'%'}} />
-                    <span style={{position:'relative'}}>{fmt(r.size,0)}</span>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
+
+      {/* Spread / Mid Price */}
+      <div className="ladder-spread">
+        <div className="spread-value">{fmt(midPrice,2)}</div>
+        <div className="spread-label">MID PRICE</div>
+        <div className="spread-delta">{fmt(bestAsk - bestBid, 2)} spread</div>
+      </div>
+
+      {/* Bids - top to bottom */}
+      <div className="ladder-section ladder-bids">
+        {bid.map((r, idx)=> {
+          const hl = touchedSide==='sell' && idx < touched
+          const w = (r.size||0) / maxDepth * 100
+          return (
+            <div key={'b'+r.level} className={`ladder-row ${hl? 'ladder-row-touched':''}`}>
+              <span className="ladder-bar ladder-bar-bid" style={{width: w+'%'}} />
+              <span className="ladder-price ladder-price-bid">{fmt(r.price,2)}</span>
+              <span className="ladder-size">{fmt(r.size,0)}</span>
+            </div>
+          )
+        })}
       </div>
     </div>
   )
