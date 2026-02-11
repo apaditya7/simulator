@@ -103,20 +103,31 @@ class Engine:
 
     @classmethod
     def from_csv(cls, path: Optional[str] = None) -> "Engine":
-        # Resolve CSV path robustly: explicit path > env BOOK_CSV > ./data.csv > repo_root/data.csv
-        candidate = path or os.getenv("BOOK_CSV")
-        if not candidate:
-            candidate = "data.csv"
-        if not os.path.exists(candidate):
-            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-            fallback = os.path.join(repo_root, "data.csv")
-            if os.path.exists(fallback):
-                candidate = fallback
-        if not os.path.exists(candidate):
-            raise FileNotFoundError(
-                f"CSV not found. Tried: '{path or ''}' env BOOK_CSV and '{os.path.abspath('data.csv')}'"
-            )
-        df = pd.read_csv(candidate)
+        # Prefer a precomputed pickle if available to speed startup
+        pkl_env = os.getenv("BOOK_PKL")
+        pkl_candidate: Optional[str] = None
+        for cand in [pkl_env, "data.pkl", os.path.join(os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")), "data.pkl")]:
+            if cand and os.path.exists(cand):
+                pkl_candidate = cand
+                break
+
+        if pkl_candidate:
+            df = pd.read_pickle(pkl_candidate)
+        else:
+            # Resolve CSV path robustly: explicit path > env BOOK_CSV > ./data.csv > repo_root/data.csv
+            candidate = path or os.getenv("BOOK_CSV")
+            if not candidate:
+                candidate = "data.csv"
+            if not os.path.exists(candidate):
+                repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+                fallback = os.path.join(repo_root, "data.csv")
+                if os.path.exists(fallback):
+                    candidate = fallback
+            if not os.path.exists(candidate):
+                raise FileNotFoundError(
+                    f"Data file not found. Tried PKL env BOOK_PKL and CSV '{path or ''}' env BOOK_CSV and '{os.path.abspath('data.csv')}'"
+                )
+            df = pd.read_csv(candidate)
         _require_columns(df)
         df = _coerce_numeric(df)
         df = _stable_sort(df)

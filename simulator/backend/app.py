@@ -6,6 +6,7 @@ from typing import List, Set
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 try:
@@ -81,6 +82,9 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
+# Compress JSON responses to reduce payload size over slow links
+app.add_middleware(GZipMiddleware, minimum_size=500)
+
 
 if __name__ == "__main__":
     import uvicorn
@@ -92,16 +96,18 @@ if __name__ == "__main__":
 async def reset(idx: int = 0):
     assert engine is not None
     engine.reset(idx)
-    await manager.broadcast(engine.current_state())
-    return JSONResponse({"ok": True, "idx": engine.idx})
+    state = engine.current_state()
+    await manager.broadcast(state)
+    return JSONResponse({"ok": True, "state": state})
 
 
 @app.post("/next_tick")
 async def next_tick():
     assert engine is not None
     engine.next_tick()
-    await manager.broadcast(engine.current_state())
-    return JSONResponse({"ok": True, "idx": engine.idx})
+    state = engine.current_state()
+    await manager.broadcast(state)
+    return JSONResponse({"ok": True, "state": state})
 
 
 @app.post("/market_order")
@@ -110,14 +116,16 @@ async def market_order(payload: dict):
     side = str(payload.get("side", "")).lower()
     lots = int(payload.get("lots", 0))
     res = engine.execute_market_order(side, lots)
-    await manager.broadcast(engine.current_state())
-    return JSONResponse({"ok": True, "result": res.__dict__})
+    state = engine.current_state()
+    await manager.broadcast(state)
+    return JSONResponse({"ok": True, "result": res.__dict__, "state": state})
 
 
 @app.get("/health")
 async def health_check():
     """Health check endpoint for monitoring and load balancers"""
-    assert engine is not None
+    if engine is None:
+        return JSONResponse({"status": "initializing"}, status_code=503)
     return JSONResponse({
         "status": "healthy",
         "total_snapshots": len(engine.rows),
