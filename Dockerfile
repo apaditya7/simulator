@@ -39,4 +39,4 @@ HEALTHCHECK --interval=30s --timeout=3s --start-period=5s --retries=3 \
   CMD curl -f http://localhost:8000/health || exit 1
 
 # Run the application (respect $PORT if provided by the platform)
-CMD ["/bin/sh", "-lc", "uvicorn simulator.backend.app:app --host 0.0.0.0 --port ${PORT:-8000}"]
+CMD uvicorn simulator.backend.app:app --host 0.0.0.0 --port ${PORT:-8000}
