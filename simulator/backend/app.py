@@ -4,7 +4,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from typing import List, Set
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 try:
     # When imported as a package: simulator.backend.app
     from .engine import Engine
-except Exception:  # pragma: no cover - fallback for running as a script
+except ImportError:
     # When running from backend folder: python app.py or uvicorn app:app
     from engine import Engine
 
@@ -56,11 +56,10 @@ engine: Engine | None = None
 async def lifespan(app: FastAPI):
     global engine
     engine = Engine.from_csv()
-    # Quick diagnostics (one-liners)
+    # Quick diagnostics
     bid = engine.snapshot_book["bid"][0]["price"]
     ask = engine.snapshot_book["ask"][0]["price"]
-    crossed = 1.0 if ask <= bid else 0.0
-    # Insufficient depth for 50 lots at first snapshot (rough gauge)
+    crossed = ask <= bid
     depth_buy = sum(l["size"] for l in engine.snapshot_book["ask"]) < 50
     depth_sell = sum(l["size"] for l in engine.snapshot_book["bid"]) < 50
     print({
@@ -94,7 +93,11 @@ if __name__ == "__main__":
 
 @app.post("/reset")
 async def reset(idx: int = 0):
-    assert engine is not None
+    if engine is None:
+        raise HTTPException(status_code=503, detail="Engine not initialized")
+
+    # Clamp idx to valid range
+    idx = max(0, min(idx, len(engine.rows) - 1))
     engine.reset(idx)
     state = engine.current_state()
     await manager.broadcast(state)
@@ -103,7 +106,9 @@ async def reset(idx: int = 0):
 
 @app.post("/next_tick")
 async def next_tick():
-    assert engine is not None
+    if engine is None:
+        raise HTTPException(status_code=503, detail="Engine not initialized")
+
     engine.next_tick()
     state = engine.current_state()
     await manager.broadcast(state)
@@ -112,9 +117,12 @@ async def next_tick():
 
 @app.post("/market_order")
 async def market_order(payload: dict):
-    assert engine is not None
+    if engine is None:
+        raise HTTPException(status_code=503, detail="Engine not initialized")
+
     side = str(payload.get("side", "")).lower()
     lots = int(payload.get("lots", 0))
+
     res = engine.execute_market_order(side, lots)
     state = engine.current_state()
     await manager.broadcast(state)
@@ -128,15 +136,25 @@ async def health_check():
         return JSONResponse({"status": "initializing"}, status_code=503)
     return JSONResponse({
         "status": "healthy",
+        "ready": True,
         "total_snapshots": len(engine.rows),
         "current_idx": engine.idx,
         "websocket_connections": len(manager.connections)
     })
 
 
+@app.get("/init")
+async def init_check():
+    """Quick endpoint to check if engine is ready (for frontend polling)"""
+    return JSONResponse({"ready": engine is not None})
+
+
 @app.websocket("/ws")
 async def ws_endpoint(websocket: WebSocket):
-    assert engine is not None
+    if engine is None:
+        await websocket.close(code=1011, reason="Engine not initialized")
+        return
+
     await manager.connect(websocket)
     try:
         # Send initial state

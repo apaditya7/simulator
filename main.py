@@ -147,8 +147,8 @@ def add_execution_columns(df: pd.DataFrame) -> pd.DataFrame:
         first_idx = np.argmax(reached, axis=1)  # returns 0 when all False; guard below
         depth_ok = cum_sizes[:, -1] >= float(lots)
 
-        # Cumulative notional for full levels
-        cum_notional = np.cumsum(np.nan_to_num(prices) * sizes, axis=1)
+        # Cumulative notional for full levels (NaNs already handled via size zeroing at line 142)
+        cum_notional = np.cumsum(prices * sizes, axis=1)
         idx = np.arange(len(df))
         prev_cum_sizes = np.where(first_idx > 0, cum_sizes[idx, first_idx - 1], 0.0)
         prev_cum_notional = np.where(first_idx > 0, cum_notional[idx, first_idx - 1], 0.0)
@@ -199,7 +199,9 @@ def collapse_to_last_snapshot_per_timestamp(df: pd.DataFrame) -> pd.DataFrame:
     d = d.sort_values(["DATETIME"], kind="mergesort").reset_index(drop=True)
     # Recompute duration across unique timestamps
     next_time = d["DATETIME"].shift(-1)
-    d["DURATION_SEC"] = (next_time - d["DATETIME"]).dt.total_seconds()
+    dur = (next_time - d["DATETIME"]).dt.total_seconds()
+    # Guard against negative durations (consistent with add_derived_columns)
+    d["DURATION_SEC"] = dur.where(dur >= 0, 0.0)
     return d
 
 
@@ -283,14 +285,14 @@ def main() -> None:
     df_tw_out = df_tw.copy()
     if "DATETIME" in df_out.columns:
         try:
-            if pd.api.types.is_datetime64tz_dtype(df_out["DATETIME"]):
+            if isinstance(df_out["DATETIME"].dtype, pd.DatetimeTZDtype):
                 df_out["DATETIME"] = df_out["DATETIME"].dt.tz_localize(None)
         except Exception:
             # Best effort: if anything odd happens, leave as-is rather than crash
             pass
     if "DATETIME" in df_tw_out.columns:
         try:
-            if pd.api.types.is_datetime64tz_dtype(df_tw_out["DATETIME"]):
+            if isinstance(df_tw_out["DATETIME"].dtype, pd.DatetimeTZDtype):
                 df_tw_out["DATETIME"] = df_tw_out["DATETIME"].dt.tz_localize(None)
         except Exception:
             pass

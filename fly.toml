@@ -12,16 +12,17 @@ primary_region = "sin"  # Singapore - closest to SGX!
   internal_port = 8000
   force_https = true
   # Keep one machine warm to avoid cold-start connection refusals
+  # Single machine to maintain WebSocket state consistency
   auto_stop_machines = false
   auto_start_machines = true
-  min_machines_running = 2
+  min_machines_running = 1
   processes = ["app"]
 
   [[http_service.checks]]
     interval = "30s"
-    timeout = "5s"
-    # Give the app extra time to finish startup (CSV load)
-    grace_period = "30s"
+    timeout = "10s"
+    # Give the app extra time to finish startup and load data (pickle or CSV)
+    grace_period = "60s"
     method = "GET"
     path = "/health"
 
@@ -29,4 +30,4 @@ primary_region = "sin"  # Singapore - closest to SGX!
 [vm]
   cpu_kind = "shared"
   cpus = 1
-  memory_mb = 256
+  memory_mb = 512

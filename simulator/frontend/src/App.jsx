@@ -322,59 +322,118 @@ export default function App(){
   const [orderHistory, setOrderHistory] = useState([])
   const [updateCount, setUpdateCount] = useState(0)
   const [startTime, setStartTime] = useState(Date.now())
+  const [wsStatus, setWsStatus] = useState('connecting')
+  const [backendReady, setBackendReady] = useState(false)
   const wsRef = useRef(null)
 
+  // Check if backend is ready before connecting WebSocket
   useEffect(()=>{
-    const ws = new WebSocket(WS_URL)
-    wsRef.current = ws
-    setStartTime(Date.now())
-    ws.onmessage = (ev)=>{
-      try{
-        const msg = JSON.parse(ev.data)
-        setState(msg)
-        setUpdateCount(c => c + 1)
-        const sb = msg?.metrics?.spread_bps
-        const mid = msg?.metrics?.mid
-        if(Number.isFinite(sb)){
-          setSpreadSeries(s=> {
-            const next = [...s, sb]
-            if(next.length>120) next.shift()
-            return next
-          })
+    let checkInterval
+    const checkBackend = async () => {
+      try {
+        const res = await fetch(`${API_BASE}/init`)
+        const data = await res.json()
+        if (data.ready) {
+          setBackendReady(true)
+          clearInterval(checkInterval)
         }
-        if(Number.isFinite(mid)){
-          setPriceSeries(s=> {
-            const next = [...s, mid]
-            if(next.length>120) next.shift()
-            return next
-          })
-        }
-        if(msg?.last_order){
-          if(msg.last_order.filled===0){
-            pushToast('Order rejected: insufficient depth', 'err')
-          } else if(msg.last_order.avg_price!=null){
-            pushToast(`${msg.last_order.side.toUpperCase()} ${msg.last_order.lots} @ ${fmt(msg.last_order.avg_price,2)} (cost ${fmt(msg.last_order.exec_cost,3)})`, 'ok')
-            // Add to order history
-            const time = new Date(msg.datetime).toLocaleTimeString()
-            setOrderHistory(h=> [...h, {
-              time,
-              side: msg.last_order.side,
-              lots: msg.last_order.lots,
-              avg_price: msg.last_order.avg_price,
-              exec_cost: msg.last_order.exec_cost,
-              levels_touched: msg.last_order.levels_touched
-            }])
-          }
-        }
-      }catch{}
+      } catch (err) {
+        // Backend not ready yet
+      }
     }
-    ws.onclose = ()=>{
-      wsRef.current = null
-    }
-    return ()=>{
-      ws.close()
-    }
+    checkBackend()
+    checkInterval = setInterval(checkBackend, 2000)
+    return () => clearInterval(checkInterval)
   }, [])
+
+  useEffect(()=>{
+    if (!backendReady) return
+
+    let reconnectTimeout
+    let reconnectAttempts = 0
+    const maxReconnectDelay = 5000
+
+    const connect = () => {
+      setWsStatus('connecting')
+      const ws = new WebSocket(WS_URL)
+      wsRef.current = ws
+      setStartTime(Date.now())
+
+      ws.onopen = () => {
+        reconnectAttempts = 0
+        setWsStatus('connected')
+      }
+
+      ws.onmessage = (ev)=>{
+        try{
+          const msg = JSON.parse(ev.data)
+          setState(msg)
+          setUpdateCount(c => c + 1)
+          const sb = msg?.metrics?.spread_bps
+          const mid = msg?.metrics?.mid
+          if(Number.isFinite(sb)){
+            setSpreadSeries(s=> {
+              const next = [...s, sb]
+              if(next.length>120) next.shift()
+              return next
+            })
+          }
+          if(Number.isFinite(mid)){
+            setPriceSeries(s=> {
+              const next = [...s, mid]
+              if(next.length>120) next.shift()
+              return next
+            })
+          }
+          if(msg?.last_order){
+            if(msg.last_order.filled===0){
+              pushToast('Order rejected: insufficient depth', 'err')
+            } else if(msg.last_order.avg_price!=null){
+              pushToast(`${msg.last_order.side.toUpperCase()} ${msg.last_order.lots} @ ${fmt(msg.last_order.avg_price,2)} (cost ${fmt(msg.last_order.exec_cost,3)})`, 'ok')
+              // Add to order history
+              const time = new Date(msg.datetime).toLocaleTimeString()
+              setOrderHistory(h=> [...h, {
+                time,
+                side: msg.last_order.side,
+                lots: msg.last_order.lots,
+                avg_price: msg.last_order.avg_price,
+                exec_cost: msg.last_order.exec_cost,
+                levels_touched: msg.last_order.levels_touched
+              }])
+            }
+          }
+        }catch(err){
+          console.error('WebSocket message error:', err)
+        }
+      }
+
+      ws.onclose = ()=>{
+        wsRef.current = null
+        setWsStatus('disconnected')
+        // Exponential backoff reconnect
+        reconnectAttempts++
+        const delay = Math.min(1000 * Math.pow(2, reconnectAttempts - 1), maxReconnectDelay)
+        setWsStatus('reconnecting')
+        reconnectTimeout = setTimeout(connect, delay)
+      }
+
+      ws.onerror = (err)=>{
+        console.error('WebSocket error:', err)
+        setWsStatus('error')
+      }
+    }
+
+    connect()
+
+    return ()=>{
+      if (wsRef.current) {
+        wsRef.current.close()
+      }
+      if (reconnectTimeout) {
+        clearTimeout(reconnectTimeout)
+      }
+    }
+  }, [backendReady])
 
   // Autoplay: call next_tick on an interval
   useEffect(()=>{
@@ -407,6 +466,9 @@ export default function App(){
   // Keyboard shortcuts
   useEffect(()=>{
     const onKey = (e)=>{
+      // Don't trigger shortcuts if user is typing in an input
+      if(e.target.tagName === 'INPUT') return
+
       if(e.code === 'Space') { e.preventDefault(); setPlaying(p=>!p); }
       if(e.key === 'n' || e.key === 'N') onNext()
       if(e.key === 'b' || e.key === 'B') onBuy(50)
@@ -417,11 +479,39 @@ export default function App(){
     return ()=> window.removeEventListener('keydown', onKey)
   }, [])
 
+  const wsStatusColor = {
+    connecting: '#f59e0b',
+    connected: '#16a34a',
+    disconnected: '#dc2626',
+    reconnecting: '#f59e0b',
+    error: '#dc2626'
+  }[wsStatus] || '#999'
+
+  const wsStatusText = {
+    connecting: '⟳ Connecting...',
+    connected: '● Connected',
+    disconnected: '○ Disconnected',
+    reconnecting: '⟳ Reconnecting...',
+    error: '✕ Error'
+  }[wsStatus] || 'Unknown'
+
+  if (!backendReady) {
+    return (
+      <div className="container" style={{display:'flex',alignItems:'center',justifyContent:'center',minHeight:'100vh',flexDirection:'column',gap:16}}>
+        <div style={{fontSize:24,fontWeight:600}}>🔄 Backend Initializing...</div>
+        <div style={{fontSize:14,color:'#666'}}>Loading market data and warming up the engine</div>
+        <div style={{fontSize:12,color:'#999',marginTop:8}}>This may take 10-30 seconds on first load</div>
+      </div>
+    )
+  }
+
   return (
     <div className="container">
       <Header />
       <Controls onNext={onNext} onReset={onReset} playing={playing} setPlaying={setPlaying} speed={speed} setSpeed={setSpeed} />
-      <div className="sub" style={{marginBottom:8,display:'flex',gap:16,flexWrap:'wrap'}}>
+      <div className="sub" style={{marginBottom:8,display:'flex',gap:16,flexWrap:'wrap',alignItems:'center'}}>
+        <span style={{color: wsStatusColor, fontWeight: 500}}>{wsStatusText}</span>
+        <span>•</span>
         <span>Time: {state?.datetime || '-'}</span>
         <span>•</span>
         <span>Snapshot: {state?.idx?.toLocaleString() ?? '-'} / {state?.total_rows?.toLocaleString() ?? '-'} ({state?.progress_pct ?? 0}%)</span>

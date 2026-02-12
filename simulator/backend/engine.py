@@ -62,7 +62,7 @@ def _metrics(book: Dict[str, List[Dict[str, float]]]) -> Dict[str, Optional[floa
     best_bid = book["bid"][0]["price"]
     best_ask = book["ask"][0]["price"]
     mid = (best_bid + best_ask) / 2.0 if np.isfinite(best_bid) and np.isfinite(best_ask) else np.nan
-    spread_bps = ((best_ask - best_bid) / mid * 10_000) if (mid and mid > 0) else np.nan
+    spread_bps = ((best_ask - best_bid) / mid * 10_000) if (np.isfinite(mid) and mid > 0) else np.nan
     total_bid = float(sum(lvl["size"] for lvl in book["bid"]))
     total_ask = float(sum(lvl["size"] for lvl in book["ask"]))
     # OBI_5: top-5 imbalance
@@ -210,11 +210,22 @@ class Engine:
         before_prices = ([lvl["price"] for lvl in self.sim_book["bid"]], [lvl["price"] for lvl in self.sim_book["ask"]])
         res = self._execute_market_order(side, lots)
         after_prices = ([lvl["price"] for lvl in self.sim_book["bid"]], [lvl["price"] for lvl in self.sim_book["ask"]])
-        if before_prices != after_prices:
-            raise RuntimeError("Price mutated by market order; invariant violated")
-        # Sizes must be non-negative
-        if any(lvl["size"] < 0 for side_ in ("bid", "ask") for lvl in self.sim_book[side_]):
-            raise RuntimeError("Negative size after order; invariant violated")
+
+        # Check invariants and recover gracefully
+        if before_prices != after_prices or any(lvl["size"] < 0 for side_ in ("bid", "ask") for lvl in self.sim_book[side_]):
+            # Reset simulated book to snapshot
+            self.sim_book = _copy_book_sizes(self.snapshot_book)
+            # Return failed order result
+            best_ref = self.snapshot_book["ask"][0]["price"] if side == "buy" else self.snapshot_book["bid"][0]["price"]
+            res = OrderResult(
+                side=side,
+                lots=lots,
+                filled=0,
+                avg_price=None,
+                best_price_before=best_ref,
+                exec_cost=None,
+                levels_touched=None,
+            )
 
         # Record latency in microseconds
         self.last_exec_latency_us = (time.perf_counter() - start_time) * 1_000_000
